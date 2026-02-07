@@ -1,6 +1,19 @@
 import * as THREE from "three"
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import GUI from "lil-gui"
+import { GLTFLoader } from "three/examples/jsm/Addons.js"
+import { HDRLoader } from "three/examples/jsm/Addons.js"
+import { EXRLoader } from "three/examples/jsm/Addons.js"
+import { GroundedSkybox } from "three/examples/jsm/Addons.js"
+
+/**
+ * Loaders
+ */
+const gltfLoader = new GLTFLoader()
+const cubeTextureLoader = new THREE.CubeTextureLoader()
+const hdrLoader = new HDRLoader()
+const exrLoader = new EXRLoader()
+const textureLoader = new THREE.TextureLoader()
 
 /**
  * Base
@@ -16,18 +29,115 @@ const canvas = document.querySelector("canvas.webgl")
 const scene = new THREE.Scene()
 
 /**
- * Textures
+ * Environment Map
  */
-const textureLoader = new THREE.TextureLoader()
+scene.environmentIntensity = 1
+scene.backgroundBlurriness = 0
+scene.backgroundIntensity = 1
+// scene.backgroundRotation.x = 1
+// scene.environmentRotation.x = 1
+
+gui.add(scene, 'environmentIntensity').min(0).max(10).step(0.001)
+gui.add(scene, 'backgroundBlurriness').min(0).max(10).step(0.001)
+gui.add(scene, 'backgroundIntensity').min(0).max(10).step(0.001)
+gui.add(scene.backgroundRotation, 'y').min(0).max(Math.PI * 2).step(0.001).name('backgroundRotationY')
+gui.add(scene.environmentRotation, 'y').min(0).max(Math.PI * 2).step(0.001).name('environmentRotationY')
+
+// // LDR cube texture
+// const environmentMap = cubeTextureLoader.load([
+//   '/environmentMaps/0/px.png',
+//   '/environmentMaps/0/nx.png',
+//   '/environmentMaps/0/py.png',
+//   '/environmentMaps/0/ny.png',
+//   '/environmentMaps/0/pz.png',
+//   '/environmentMaps/0/nz.png',
+// ])
+
+// scene.environment = environmentMap
+// scene.background = environmentMap
+
+//HDR equirectangular
+// hdrLoader.load('/environmentMaps/2/2k.hdr', (environmentMap) =>
+// //hdrLoader.load('/environmentMaps/blender-2k.hdr', (environmentMap) =>
+// {
+//   environmentMap.mapping = THREE.EquirectangularReflectionMapping
+//   scene.environment = environmentMap
+
+//   // Skybox
+//   const skybox = new GroundedSkybox(environmentMap, 15, 70)
+//   skybox.position.y = 15
+//   scene.add(skybox)
+// })
 
 /**
- * Test cube
+ * Real time environment map
  */
-const cube = new THREE.Mesh(
-  new THREE.BoxGeometry(1, 1, 1),
-  new THREE.MeshBasicMaterial()
+const environmentMap = textureLoader.load('/environmentMaps/blockadesLabsSkybox/interior_views_cozy_wood_cabin_with_cauldron_and_p.jpg')
+environmentMap.mapping = THREE.EquirectangularRefractionMapping
+environmentMap.colorSpace = THREE.SRGBColorSpace
+
+scene.background = environmentMap
+
+// Holy donut
+const holyDonut = new THREE.Mesh(
+  new THREE.TorusGeometry(8, 0.5),
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 4, 2) })
 )
-scene.add(cube)
+holyDonut.layers.enable(1)
+holyDonut.position.y = 3.5
+scene.add(holyDonut)
+
+// Cube render target
+const cubeRenderTarget = new THREE.WebGLCubeRenderTarget(
+  256,
+  {
+    type: THREE.HalfFloatType
+  }
+)
+scene.environment = cubeRenderTarget.texture
+
+// Cube camera
+const cubeCamera = new THREE.CubeCamera(0.1, 100, cubeRenderTarget)
+cubeCamera.layers.set(1)
+
+// exrLoader.load('/environmentMaps/nvidiaCanvas-4k.exr', (environmentMap) =>
+// {
+//   environmentMap.mapping = THREE.EquirectangularReflectionMapping
+
+//   scene.background = environmentMap
+//   scene.environment = environmentMap
+// })
+
+// // LDR equirectagular
+// const environmentMap = textureLoader.load('/environmentMaps/blockadesLabsSkybox/anime_art_style_japan_streets_with_cherry_blossom_.jpg')
+// environmentMap.mapping =  THREE.EquirectangularReflectionMapping
+// environmentMap.colorSpace = THREE.SRGBColorSpace
+
+// scene.background = environmentMap
+// scene.environment= environmentMap
+
+/**
+ * Torus Knot
+ */
+const torusKnot = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(1, 0.4, 100, 16),
+  new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 1, color: 0xaaaaaa })
+)
+torusKnot.position.x = -4
+torusKnot.position.y = 4
+scene.add(torusKnot)
+
+/**
+ * Models
+ */
+gltfLoader.load(
+  '/models/FlightHelmet/glTF/FlightHelmet.gltf',
+  (gltf) =>
+  {
+    gltf.scene.scale.set(10 ,10, 10)
+    scene.add(gltf.scene)
+  }
+)
 
 /**
  * Sizes
@@ -77,11 +187,12 @@ window.addEventListener('dblclick', () => {
  */
 // Base camera
 const camera = new THREE.PerspectiveCamera(75, sizes.width / sizes.height, 0.1, 100)
-camera.position.z = 3
+camera.position.set(4, 5, 4)
 scene.add(camera)
 
 // Controls
 const controls = new OrbitControls(camera, canvas)
+controls.target.y = 3.5
 controls.enableDamping = true
 
 /**
@@ -102,7 +213,15 @@ timer.connect(document); // use Page Visibility API
 const tick = () => {
   // Timer
   timer.update()
+
   const elapsedTime = timer.getElapsed()
+
+  if(holyDonut)
+      {
+        holyDonut.rotation.x = Math.sin(elapsedTime) * 2
+
+        cubeCamera.update(renderer, scene)
+      }
 
   // Update controls
   controls.update()
